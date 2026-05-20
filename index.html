@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>圖片裁剪 + 浮水印工具</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #f8f8f6;
+    --surface: #ffffff;
+    --border: #e8e8e4;
+    --text: #2d2d2d;
+    --muted: #8a8a85;
+    --radius: 10px;
+  }
+
+  body {
+    font-family: 'Noto Sans TC', -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    font-size: 14px;
+    font-weight: 300;
+  }
+
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 32px;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  header h1 { font-size: 15px; font-weight: 500; letter-spacing: .04em; }
+  header span { font-size: 12px; color: var(--muted); }
+
+  .steps {
+    display: flex;
+    align-items: center;
+    padding: 0 32px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    height: 44px;
+  }
+  .step {
+    display: flex; align-items: center; gap: 7px;
+    padding: 0 16px; height: 100%;
+    font-size: 12px; color: var(--muted);
+    cursor: default; transition: color .2s;
+  }
+  .step.active { color: var(--text); font-weight: 500; }
+  .step-num {
+    width: 20px; height: 20px; border-radius: 50%;
+    border: 1.5px solid currentColor;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; flex-shrink: 0; transition: all .2s;
+  }
+  .step.active .step-num { background: var(--text); color: #fff; border-color: var(--text); }
+  .step.done .step-num { background: var(--border); border-color: var(--border); }
+  .step-sep { width: 20px; height: 1px; background: var(--border); flex-shrink: 0; }
+
+  .app {
+    display: flex;
+    height: calc(100vh - 100px);
+    overflow: hidden;
+  }
+
+  .sidebar {
+    width: 280px; flex-shrink: 0;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    padding: 20px 18px;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+
+  .section-title {
+    font-size: 11px; font-weight: 500; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .08em; margin-bottom: 8px;
+  }
+
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+  input[type="text"], select {
+    width: 100%;
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 7px 10px; font-family: inherit; font-size: 13px;
+    color: var(--text); background: var(--bg); outline: none;
+    transition: border-color .15s;
+  }
+  input[type="text"]:focus, select:focus { border-color: #b0b0aa; }
+
+  .range-row { display: flex; align-items: center; gap: 10px; }
+  input[type="range"] { flex: 1; height: 3px; accent-color: var(--text); cursor: pointer; }
+  .range-val { font-size: 12px; color: var(--muted); min-width: 32px; text-align: right; }
+
+  .color-row { display: flex; align-items: center; gap: 10px; }
+  input[type="color"] {
+    width: 36px; height: 30px; border: 1px solid var(--border);
+    border-radius: 6px; padding: 2px; cursor: pointer; background: var(--surface);
+  }
+  .color-hex {
+    flex: 1; border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px 10px; font-size: 12px; font-family: 'SF Mono', monospace;
+    color: var(--text); background: var(--bg); outline: none;
+  }
+
+  .grid9 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; max-width: 120px; }
+  .grid9 button {
+    aspect-ratio: 1; border: 1.5px solid var(--border); border-radius: 5px;
+    background: var(--bg); cursor: pointer;
+    display: flex; align-items: center; justify-content: center; transition: all .15s;
+  }
+  .grid9 button:hover { border-color: #aaa; background: #f0f0ee; }
+  .grid9 button.active { border-color: var(--text); background: var(--text); }
+  .grid9 button .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--muted); transition: background .15s; }
+  .grid9 button.active .dot { background: #fff; }
+
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; }
+  .toggle { position: relative; width: 34px; height: 20px; }
+  .toggle input { display: none; }
+  .toggle-track { position: absolute; inset: 0; background: var(--border); border-radius: 10px; cursor: pointer; transition: background .2s; }
+  .toggle input:checked + .toggle-track { background: var(--text); }
+  .toggle-thumb { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; background: #fff; border-radius: 50%; transition: transform .2s; pointer-events: none; }
+  .toggle input:checked ~ .toggle-thumb { transform: translateX(14px); }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 8px 18px; border-radius: 7px; font-family: inherit;
+    font-size: 13px; font-weight: 400; cursor: pointer; transition: all .15s;
+    border: 1.5px solid transparent;
+  }
+  .btn-primary { background: var(--text); color: #fff; border-color: var(--text); }
+  .btn-primary:hover { background: #4a4a4a; }
+  .btn-outline { background: transparent; color: var(--text); border-color: var(--border); }
+  .btn-outline:hover { border-color: #aaa; background: #f4f4f2; }
+
+  .panel-section { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+
+  /* Visibility */
+  [data-step] { display: none; }
+  [data-step].visible { display: block; }
+
+  .main {
+    flex: 1; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px; background: var(--bg);
+  }
+
+  #upload-zone {
+    width: 100%; max-width: 560px; aspect-ratio: 4/3;
+    border: 2px dashed var(--border); border-radius: 14px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    cursor: pointer; transition: border-color .2s, background .2s;
+  }
+  #upload-zone:hover, #upload-zone.dragover { border-color: #aaa; background: #f4f4f0; }
+  #upload-zone svg { opacity: .35; }
+  #upload-zone p { color: var(--muted); font-size: 13px; }
+  #upload-zone small { color: #b8b8b4; font-size: 11px; }
+
+  #crop-container {
+    display: none;
+    width: 100%; height: 100%;
+    align-items: center; justify-content: center;
+  }
+  #crop-container.visible { display: flex; }
+
+  #crop-canvas {
+    display: block;
+    max-width: 100%; max-height: 100%;
+    border-radius: 6px;
+    box-shadow: 0 2px 20px rgba(0,0,0,.12);
+    cursor: crosshair;
+    touch-action: none;
+  }
+
+  #preview-wrap {
+    display: none;
+    flex-direction: column; align-items: center; gap: 14px;
+    width: 100%; height: 100%; overflow: auto;
+  }
+  #preview-wrap.visible { display: flex; }
+
+  #output-canvas {
+    max-width: 100%; max-height: calc(100% - 60px);
+    border-radius: 8px;
+    box-shadow: 0 2px 20px rgba(0,0,0,.1);
+    display: block;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>圖片工具</h1>
+  <span>裁剪 + 浮水印</span>
+</header>
+
+<nav class="steps">
+  <div class="step active" id="s1"><span class="step-num">1</span> 上傳</div>
+  <div class="step-sep"></div>
+  <div class="step" id="s2"><span class="step-num">2</span> 裁剪</div>
+  <div class="step-sep"></div>
+  <div class="step" id="s3"><span class="step-num">3</span> 浮水印</div>
+</nav>
+
+<div class="app">
+  <aside class="sidebar">
+
+    <!-- Step 1 -->
+    <div data-step="1" class="visible">
+      <div class="section-title">上傳圖片</div>
+      <div class="panel-section" style="text-align:center; padding:20px 14px;">
+        <p style="font-size:12px; color:var(--muted); line-height:1.7;">點擊右側區域上傳<br>或直接拖拉圖片進去</p>
+        <div style="margin-top:12px;">
+          <button class="btn btn-outline" style="width:100%" onclick="document.getElementById('file-input').click()">選擇檔案</button>
+        </div>
+        <p style="font-size:11px; color:#c0c0ba; margin-top:10px;">支援 JPG · PNG · WebP</p>
+      </div>
+    </div>
+
+    <!-- Step 2 -->
+    <div data-step="2">
+      <div class="section-title">裁剪設定</div>
+      <div class="panel-section">
+        <label>長寬比</label>
+        <select id="aspect-ratio" onchange="setAspectRatio(this.value)">
+          <option value="free">自由裁剪</option>
+          <option value="1">1:1 正方形</option>
+          <option value="1.333">4:3</option>
+          <option value="1.778">16:9</option>
+          <option value="0.707">A4 直向</option>
+          <option value="0.75">3:4</option>
+        </select>
+        <p style="font-size:11px; color:#b0b0aa; margin-top:8px; line-height:1.6;">拖拉邊角縮放，拖拉內部移動選取框</p>
+      </div>
+      <div style="margin-top:12px; display:flex; gap:8px;">
+        <button class="btn btn-outline" onclick="resetCrop()" style="flex:1">重置</button>
+        <button class="btn btn-primary" onclick="confirmCrop()" style="flex:1">確認裁剪</button>
+      </div>
+    </div>
+
+    <!-- Step 3 -->
+    <div data-step="3">
+      <div class="section-title">浮水印</div>
+
+      <div class="panel-section">
+        <label>文字內容</label>
+        <input type="text" id="wm-text" placeholder="輸入浮水印文字…" oninput="renderWatermark()">
+      </div>
+
+      <div class="panel-section">
+        <label>位置</label>
+        <div class="grid9" style="margin-bottom:8px;">
+          <button data-pos="tl" onclick="setPos(this)"><span class="dot"></span></button>
+          <button data-pos="tc" onclick="setPos(this)"><span class="dot"></span></button>
+          <button data-pos="tr" onclick="setPos(this)"><span class="dot"></span></button>
+          <button data-pos="ml" onclick="setPos(this)"><span class="dot"></span></button>
+          <button data-pos="mc" onclick="setPos(this)"><span class="dot"></span></button>
+          <button data-pos="mr" onclick="setPos(this)"><span class="dot"></span></button>
+          <button data-pos="bl" onclick="setPos(this)"><span class="dot"></span></button>
+          <button data-pos="bc" onclick="setPos(this)" class="active"><span class="dot"></span></button>
+          <button data-pos="br" onclick="setPos(this)"><span class="dot"></span></button>
+        </div>
+        <p style="font-size:11px; color:#b8b8b4; line-height:1.6;">點擊預設位置，或直接拖拉圖上文字</p>
+      </div>
+
+      <div class="panel-section">
+        <label>字體大小</label>
+        <div class="range-row">
+          <input type="range" id="wm-size" min="10" max="120" value="28" oninput="updateRange(this,'wm-size-val','px'); renderWatermark()">
+          <span class="range-val" id="wm-size-val">28px</span>
+        </div>
+        <div style="margin-top:12px;">
+          <label>不透明度</label>
+          <div class="range-row">
+            <input type="range" id="wm-opacity" min="5" max="100" value="80" oninput="updateRange(this,'wm-opacity-val','%'); renderWatermark()">
+            <span class="range-val" id="wm-opacity-val">80%</span>
+          </div>
+        </div>
+        <div style="margin-top:12px;">
+          <label>字型</label>
+          <select id="wm-font" onchange="renderWatermark()">
+            <option value="Noto Sans TC">Noto Sans TC</option>
+            <option value="Arial">Arial</option>
+            <option value="Georgia">Georgia</option>
+            <option value="Courier New">Courier New</option>
+            <option value="Impact">Impact</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <label>文字顏色</label>
+        <div class="color-row">
+          <input type="color" id="wm-color" value="#ffffff" oninput="syncColor('wm-color','wm-color-hex'); renderWatermark()">
+          <input type="text" class="color-hex" id="wm-color-hex" value="#ffffff" maxlength="7"
+            oninput="syncHex('wm-color-hex','wm-color'); renderWatermark()">
+        </div>
+        <div style="margin-top:12px;">
+          <div class="toggle-row">
+            <span style="font-size:12px; color:var(--muted)">文字描邊</span>
+            <label class="toggle">
+              <input type="checkbox" id="wm-stroke" onchange="toggleStroke(); renderWatermark()">
+              <span class="toggle-track"></span>
+              <span class="toggle-thumb"></span>
+            </label>
+          </div>
+          <div id="stroke-color-row" style="margin-top:10px; display:none;">
+            <label>描邊顏色</label>
+            <div class="color-row">
+              <input type="color" id="wm-stroke-color" value="#000000" oninput="syncColor('wm-stroke-color','wm-stroke-hex'); renderWatermark()">
+              <input type="text" class="color-hex" id="wm-stroke-hex" value="#000000" maxlength="7"
+                oninput="syncHex('wm-stroke-hex','wm-stroke-color'); renderWatermark()">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:4px; display:flex; gap:8px;">
+        <button class="btn btn-outline" onclick="goBack()" style="flex:1">← 重新裁剪</button>
+        <button class="btn btn-primary" onclick="downloadImage()" style="flex:1">下載</button>
+      </div>
+    </div>
+
+  </aside>
+
+  <main class="main" id="main-area">
+    <div id="upload-zone"
+      ondragover="event.preventDefault(); this.classList.add('dragover')"
+      ondragleave="this.classList.remove('dragover')"
+      ondrop="handleDrop(event)">
+      <svg width="48" height="48" fill="none" viewBox="0 0 48 48">
+        <rect x="6" y="10" width="36" height="28" rx="4" stroke="#2d2d2d" stroke-width="1.5"/>
+        <circle cx="17" cy="20" r="3" stroke="#2d2d2d" stroke-width="1.5"/>
+        <path d="M6 32l10-9 7 7 5-5 8 8" stroke="#2d2d2d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M30 15v-6M27 12l3-3 3 3" stroke="#2d2d2d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <p>拖拉圖片到這裡，或點擊上傳</p>
+      <small>JPG · PNG · WebP</small>
+    </div>
+
+    <div id="crop-container">
+      <canvas id="crop-canvas"></canvas>
+    </div>
+
+    <div id="preview-wrap">
+      <canvas id="output-canvas"></canvas>
+    </div>
+
+    <input type="file" id="file-input" accept="image/*" style="display:none" onchange="handleFile(this.files[0])">
+  </main>
+</div>
+
+<script>
+// ── State ──
+let srcImage = null;          // original Image object
+let cropScale = 1;            // display canvas / original image
+let cropRect = { x:0, y:0, w:0, h:0 }; // in canvas (display) coords
+let cropAspect = null;        // null = free, number = w/h ratio
+let dragState = null;         // { handle, startX, startY, startRect }
+let croppedImageData = null;  // offscreen canvas after confirm
+let wmPreset = 'bc';           // grid preset key
+let wmPos = null;              // { x, y } absolute canvas coords when manually dragged
+let wmBounds = null;           // { x, y, w, h } last drawn text bounds (for hit test)
+let wmDragState = null;        // { startMouseX, startMouseY, startWmX, startWmY }
+const HS = 10; // handle size (px)
+
+// ── Steps ──
+function goToStep(n) {
+  document.querySelectorAll('[data-step]').forEach(el =>
+    el.classList.toggle('visible', parseInt(el.dataset.step) === n)
+  );
+  ['s1','s2','s3'].forEach((id, i) => {
+    const el = document.getElementById(id);
+    el.classList.remove('active','done');
+    if (i+1 === n) el.classList.add('active');
+    else if (i+1 < n) el.classList.add('done');
+  });
+  document.getElementById('upload-zone').style.display = n === 1 ? 'flex' : 'none';
+  document.getElementById('crop-container').classList.toggle('visible', n === 2);
+  document.getElementById('preview-wrap').classList.toggle('visible', n === 3);
+}
+
+// ── Upload ──
+document.getElementById('upload-zone').addEventListener('click', () =>
+  document.getElementById('file-input').click()
+);
+
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('upload-zone').classList.remove('dragover');
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) handleFile(file);
+}
+
+function handleFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => loadImageSrc(ev.target.result);
+  reader.readAsDataURL(file);
+}
+
+function loadImageSrc(src) {
+  const img = new Image();
+  img.onload = () => {
+    srcImage = img;
+    goToStep(2);
+    // Use rAF to ensure layout is done before measuring container
+    requestAnimationFrame(() => requestAnimationFrame(initCropCanvas));
+  };
+  img.src = src;
+}
+
+// ── Crop canvas ──
+function initCropCanvas() {
+  const canvas = document.getElementById('crop-canvas');
+  const container = document.getElementById('crop-container');
+  const maxW = container.clientWidth - 40;
+  const maxH = container.clientHeight - 40;
+
+  cropScale = Math.min(1, maxW / srcImage.naturalWidth, maxH / srcImage.naturalHeight);
+  canvas.width  = Math.round(srcImage.naturalWidth  * cropScale);
+  canvas.height = Math.round(srcImage.naturalHeight * cropScale);
+
+  resetCrop();
+}
+
+function resetCrop() {
+  const canvas = document.getElementById('crop-canvas');
+  if (!canvas.width) return;
+  const pad = 0.1;
+  let w = Math.round(canvas.width  * (1 - 2*pad));
+  let h = Math.round(canvas.height * (1 - 2*pad));
+  if (cropAspect) h = Math.round(w / cropAspect);
+  cropRect = {
+    x: Math.round((canvas.width  - w) / 2),
+    y: Math.round((canvas.height - h) / 2),
+    w, h
+  };
+  renderCrop();
+}
+
+function setAspectRatio(val) {
+  cropAspect = val === 'free' ? null : parseFloat(val);
+  resetCrop();
+}
+
+function renderCrop() {
+  const canvas = document.getElementById('crop-canvas');
+  if (!canvas || !srcImage) return;
+  const ctx = canvas.getContext('2d');
+  const r = cropRect;
+  const W = canvas.width, H = canvas.height;
+
+  // Full image dimmed
+  ctx.clearRect(0, 0, W, H);
+  ctx.globalAlpha = 0.42;
+  ctx.drawImage(srcImage, 0, 0, W, H);
+  ctx.globalAlpha = 1;
+
+  // Crop area at full brightness
+  if (r.w > 1 && r.h > 1) {
+    const sx = r.x / cropScale, sy = r.y / cropScale;
+    const sw = r.w / cropScale, sh = r.h / cropScale;
+    ctx.drawImage(srcImage, sx, sy, sw, sh, r.x, r.y, r.w, r.h);
+  }
+
+  // Border
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(r.x + 0.75, r.y + 0.75, r.w - 1.5, r.h - 1.5);
+
+  // Rule-of-thirds lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  ctx.lineWidth = 0.75;
+  for (let i = 1; i <= 2; i++) {
+    const gx = r.x + r.w * i / 3, gy = r.y + r.h * i / 3;
+    ctx.beginPath(); ctx.moveTo(gx, r.y); ctx.lineTo(gx, r.y+r.h); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(r.x, gy); ctx.lineTo(r.x+r.w, gy); ctx.stroke();
+  }
+
+  // Corner handles
+  ctx.fillStyle = '#fff';
+  ctx.shadowColor = 'rgba(0,0,0,0.35)';
+  ctx.shadowBlur = 3;
+  [[r.x, r.y],[r.x+r.w, r.y],[r.x, r.y+r.h],[r.x+r.w, r.y+r.h]].forEach(([cx,cy]) => {
+    ctx.fillRect(cx - HS/2, cy - HS/2, HS, HS);
+  });
+  ctx.shadowBlur = 0;
+}
+
+// ── Hit test ──
+function hitTest(x, y) {
+  const r = cropRect;
+  const corners = [
+    { id:'tl', cx:r.x,     cy:r.y },
+    { id:'tr', cx:r.x+r.w, cy:r.y },
+    { id:'bl', cx:r.x,     cy:r.y+r.h },
+    { id:'br', cx:r.x+r.w, cy:r.y+r.h },
+  ];
+  for (const c of corners) {
+    if (Math.abs(x-c.cx) <= HS && Math.abs(y-c.cy) <= HS) return c.id;
+  }
+  if (x > r.x && x < r.x+r.w && y > r.y && y < r.y+r.h) return 'move';
+  return 'new';
+}
+
+function cursorFor(h) {
+  return { tl:'nw-resize', tr:'ne-resize', bl:'sw-resize', br:'se-resize', move:'move', new:'crosshair' }[h] || 'crosshair';
+}
+
+function canvasXY(canvas, e) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (e.clientX - rect.left) * (canvas.width  / rect.width),
+    y: (e.clientY - rect.top)  * (canvas.height / rect.height),
+  };
+}
+
+function clampRect(r, W, H) {
+  r.w = Math.max(10, r.w); r.h = Math.max(10, r.h);
+  r.x = Math.max(0, Math.min(r.x, W - r.w));
+  r.y = Math.max(0, Math.min(r.y, H - r.h));
+  r.w = Math.min(r.w, W - r.x);
+  r.h = Math.min(r.h, H - r.y);
+  return r;
+}
+
+function applyAspect(w, h) {
+  if (!cropAspect) return { w, h };
+  if (w / h > cropAspect) return { w, h: w / cropAspect };
+  return { w: h * cropAspect, h };
+}
+
+// Mouse/touch events
+const cropCanvas = document.getElementById('crop-canvas');
+
+cropCanvas.addEventListener('mousedown', e => {
+  const { x, y } = canvasXY(cropCanvas, e);
+  const handle = hitTest(x, y);
+  dragState = { handle, startX:x, startY:y, startRect:{ ...cropRect } };
+  if (handle === 'new') cropRect = { x, y, w:0, h:0 };
+  e.preventDefault();
+});
+
+window.addEventListener('mousemove', e => {
+  // Watermark drag
+  if (wmDragState && window._outXY) {
+    const { x, y } = window._outXY(e);
+    wmPos = {
+      x: wmDragState.startWmX + (x - wmDragState.startMouseX),
+      y: wmDragState.startWmY + (y - wmDragState.startMouseY),
+    };
+    renderWatermark();
+    return;
+  }
+
+  if (!srcImage) return;
+  const { x, y } = canvasXY(cropCanvas, e);
+  if (!dragState) {
+    cropCanvas.style.cursor = cursorFor(hitTest(x, y));
+    return;
+  }
+  const dx = x - dragState.startX, dy = y - dragState.startY;
+  const sr = dragState.startRect;
+  const W = cropCanvas.width, H = cropCanvas.height;
+  const h = dragState.handle;
+
+  if (h === 'move') {
+    cropRect = clampRect({ x: sr.x+dx, y: sr.y+dy, w: sr.w, h: sr.h }, W, H);
+  } else if (h === 'new') {
+    let nx = dragState.startX, ny = dragState.startY;
+    let nw = dx, nh = dy;
+    if (nw < 0) { nx = x; nw = -nw; }
+    if (nh < 0) { ny = y; nh = -nh; }
+    const a = applyAspect(nw, nh); nw = a.w; nh = a.h;
+    if (dx < 0) nx = dragState.startX - nw;
+    if (dy < 0) ny = dragState.startY - nh;
+    cropRect = clampRect({ x:nx, y:ny, w:nw, h:nh }, W, H);
+  } else {
+    // Corner resize: compute from two anchored corners
+    let x1, y1, x2, y2;
+    if (h==='tl') { x1=x; y1=y; x2=sr.x+sr.w; y2=sr.y+sr.h; }
+    else if (h==='tr') { x1=sr.x; y1=y; x2=x; y2=sr.y+sr.h; }
+    else if (h==='bl') { x1=x; y1=sr.y; x2=sr.x+sr.w; y2=y; }
+    else { x1=sr.x; y1=sr.y; x2=x; y2=y; }
+    if (x2<x1) [x1,x2]=[x2,x1]; if (y2<y1) [y1,y2]=[y2,y1];
+    let nw2 = Math.max(10, x2-x1), nh2 = Math.max(10, y2-y1);
+    const a2 = applyAspect(nw2, nh2); nw2=a2.w; nh2=a2.h;
+    if (h==='tl') { x1=x2-nw2; y1=y2-nh2; }
+    else if (h==='tr') { x2=x1+nw2; y1=y2-nh2; }
+    else if (h==='bl') { x1=x2-nw2; y2=y1+nh2; }
+    else { x2=x1+nw2; y2=y1+nh2; }
+    cropRect = clampRect({ x:x1, y:y1, w:x2-x1, h:y2-y1 }, W, H);
+  }
+  renderCrop();
+});
+
+window.addEventListener('mouseup', () => {
+  if (dragState) {
+    if (cropRect.w < 8 || cropRect.h < 8) resetCrop();
+    dragState = null;
+  }
+  if (wmDragState) {
+    wmDragState = null;
+    const outCanvas = document.getElementById('output-canvas');
+    outCanvas.style.cursor = wmBounds ? 'grab' : 'default';
+  }
+});
+
+// ── Watermark drag on output canvas ──
+(function() {
+  const outCanvas = document.getElementById('output-canvas');
+
+  function outXY(e) {
+    const rect = outCanvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - rect.left) * (outCanvas.width  / rect.width),
+      y: (e.clientY - rect.top)  * (outCanvas.height / rect.height),
+    };
+  }
+
+  function wmHit(x, y) {
+    if (!wmBounds) return false;
+    const p = 10;
+    return x >= wmBounds.x - p && x <= wmBounds.x + wmBounds.w + p &&
+           y >= wmBounds.y - p && y <= wmBounds.y + wmBounds.h + p;
+  }
+
+  outCanvas.addEventListener('mousedown', e => {
+    const { x, y } = outXY(e);
+    if (!wmHit(x, y)) return;
+    const startWmX = wmPos ? wmPos.x : wmBounds.x;
+    const startWmY = wmPos ? wmPos.y : wmBounds.y + wmBounds.h / 2;
+    wmDragState = { startMouseX: x, startMouseY: y, startWmX, startWmY };
+    outCanvas.style.cursor = 'grabbing';
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  outCanvas.addEventListener('mousemove', e => {
+    if (wmDragState) return;
+    const { x, y } = outXY(e);
+    outCanvas.style.cursor = wmHit(x, y) ? 'grab' : 'default';
+  });
+
+  // Expose outXY globally for window mousemove
+  window._outXY = outXY;
+})();
+
+// ── Confirm crop ──
+function confirmCrop() {
+  if (!srcImage || cropRect.w < 4 || cropRect.h < 4) return;
+  const sx = cropRect.x / cropScale, sy = cropRect.y / cropScale;
+  const sw = cropRect.w / cropScale, sh = cropRect.h / cropScale;
+  const off = document.createElement('canvas');
+  off.width  = Math.round(sw);
+  off.height = Math.round(sh);
+  off.getContext('2d').drawImage(srcImage, sx, sy, sw, sh, 0, 0, sw, sh);
+  croppedImageData = off;
+  goToStep(3);
+  renderWatermark();
+}
+
+function goBack() { goToStep(2); }
+
+// ── Watermark ──
+function renderWatermark() {
+  if (!croppedImageData) return;
+  const out = document.getElementById('output-canvas');
+  const ctx = out.getContext('2d');
+  out.width  = croppedImageData.width;
+  out.height = croppedImageData.height;
+  ctx.drawImage(croppedImageData, 0, 0);
+
+  const text = document.getElementById('wm-text').value.trim();
+  if (!text) { wmBounds = null; return; }
+
+  const size      = parseInt(document.getElementById('wm-size').value);
+  const opacity   = parseInt(document.getElementById('wm-opacity').value) / 100;
+  const font      = document.getElementById('wm-font').value;
+  const color     = document.getElementById('wm-color').value;
+  const hasStroke = document.getElementById('wm-stroke').checked;
+  const strokeColor = document.getElementById('wm-stroke-color').value;
+
+  ctx.save();
+  ctx.font = `${size}px "${font}", sans-serif`;
+  ctx.textBaseline = 'middle';
+
+  const tw  = ctx.measureText(text).width;
+  const pad = size * 0.6;
+  const W   = out.width, H = out.height;
+
+  let tx, ty;
+  if (wmPos) {
+    tx = wmPos.x; ty = wmPos.y;
+  } else {
+    const posMap = {
+      tl:[pad,       pad+size/2],    tc:[W/2-tw/2, pad+size/2],    tr:[W-tw-pad, pad+size/2],
+      ml:[pad,       H/2],           mc:[W/2-tw/2, H/2],            mr:[W-tw-pad, H/2],
+      bl:[pad,       H-pad-size/2],  bc:[W/2-tw/2, H-pad-size/2],   br:[W-tw-pad, H-pad-size/2],
+    };
+    [tx, ty] = posMap[wmPreset] || posMap.bc;
+  }
+
+  wmBounds = { x: tx, y: ty - size/2, w: tw, h: size };
+
+  ctx.globalAlpha = opacity;
+  if (hasStroke) {
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth   = size * 0.08;
+    ctx.lineJoin    = 'round';
+    ctx.strokeText(text, tx, ty);
+  }
+  ctx.fillStyle = color;
+  ctx.fillText(text, tx, ty);
+  ctx.restore();
+}
+
+function setPos(btn) {
+  document.querySelectorAll('.grid9 button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  wmPreset = btn.dataset.pos;
+  wmPos = null; // clear manual drag position, snap to preset
+  renderWatermark();
+}
+
+function toggleStroke() {
+  document.getElementById('stroke-color-row').style.display =
+    document.getElementById('wm-stroke').checked ? 'block' : 'none';
+}
+
+// ── Download ──
+function downloadImage() {
+  const canvas = document.getElementById('output-canvas');
+  canvas.toBlob(blob => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `image-${Date.now()}.png`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }, 'image/png');
+}
+
+// ── Helpers ──
+function updateRange(input, valId, unit) {
+  document.getElementById(valId).textContent = input.value + unit;
+}
+function syncColor(colorId, hexId) {
+  document.getElementById(hexId).value = document.getElementById(colorId).value;
+}
+function syncHex(hexId, colorId) {
+  const val = document.getElementById(hexId).value;
+  if (/^#[0-9a-fA-F]{6}$/.test(val)) document.getElementById(colorId).value = val;
+}
+</script>
+</body>
+</html>
